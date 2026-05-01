@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Profil Saya</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="services/config.js"></script>
+    <script src="services/authService.js"></script>
+    <script src="services/memberService.js"></script>
+    <script src="js/app.js"></script>
+</head>
+<body>
+    <h1>Profil Pengguna</h1>
+    <a href="index.html">← Dashboard</a>
+    
+    <h3>Informasi Profil</h3>
+    <div id="profileInfo"></div>
+
+    <h3>Update Profil</h3>
+    <form id="profileForm">
+        <input type="text" id="name" placeholder="Nama" required><br>
+        <input type="text" id="phone" placeholder="Telepon"><br>
+        <textarea id="address" placeholder="Alamat"></textarea><br>
+        <button type="submit">Update Profil</button>
+    </form>
+    <hr>
+    <h3>Ganti Password</h3>
+    <form id="passwordForm">
+        <input type="password" id="currentPassword" placeholder="Password lama" required><br>
+        <input type="password" id="newPassword" placeholder="Password baru" required><br>
+        <button type="submit">Ganti Password</button>
+    </form>
+
+    <div id="errorMsg" style="color:red;"></div>
+
+    <script>
+        async function loadProfile() {
+            try {
+                const res = await AuthService.getMe();
+                const user = res.data?.user || res.user || res;
+                let html = `<p>Email: ${user.email}</p>`;
+                if (user.role) html += `<p>Role: ${user.role}</p>`;
+                if (user.memberCode) html += `<p>Kode Anggota: ${user.memberCode}</p>`;
+                $('#profileInfo').html(html);
+                $('#name').val(user.name || '');
+                $('#phone').val(user.phone || '');
+                $('#address').val(user.address || '');
+            } catch(err) {
+                console.error(err);
+                $('#errorMsg').text('Gagal memuat profil. Coba login ulang.');
+            }
+        }
+
+        $('#profileForm').submit(async (e) => {
+            e.preventDefault();
+            const data = {
+                name: $('#name').val(),
+                phone: $('#phone').val(),
+                address: $('#address').val()
+            };
+            try {
+                await MemberService.updateProfile(data);
+                alert('Profil diperbarui');
+                await loadProfile();
+            } catch(err) {
+                alert('Gagal update: ' + (err.responseJSON?.message || err.message));
+            }
+        });
+
+        $('#passwordForm').submit(async (e) => {
+            e.preventDefault();
+            const current = $('#currentPassword').val();
+            const newPass = $('#newPassword').val();
+            try {
+                await AuthService.updatePassword(current, newPass);
+                alert('Password berubah, silakan login ulang');
+                logout();
+            } catch(err) {
+                alert('Gagal ganti password: ' + (err.responseJSON?.message || err.message));
+            }
+        });
+
+        $(document).ready(() => {
+            if (!checkAuth()) return;
+            loadProfile();
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Registrasi Anggota</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="services/config.js"></script>
+    <script src="services/authService.js"></script>
+</head>
+<body>
+    <h1>Daftar Akun Baru</h1>
+    <form id="registerForm">
+        <table>
+            <tr><td>Nama</td><td><input type="text" id="name" required></td></tr>
+            <tr><td>Email</td><td><input type="email" id="email" required></td></tr>
+            <tr><td>Password</td><td><input type="password" id="password" required></td></tr>
+            <tr><td>Telepon</td><td><input type="text" id="phone"></td></tr>
+            <tr><td>Alamat</td><td><textarea id="address"></textarea></td></tr>
+            <tr><td colspan="2"><button type="submit">Daftar</button></td></tr>
+        </table>
+    </form>
+    <p>Sudah punya akun? <a href="login.html">Login</a></p>
+    <script>
+        $('#registerForm').submit(function(e) {
+            e.preventDefault();
+            const userData = {
+                name: $('#name').val(),
+                email: $('#email').val(),
+                password: $('#password').val(),
+                phone: $('#phone').val(),
+                address: $('#address').val()
+            };
+            AuthService.register(userData)
+                .done(() => {
+                    alert('Registrasi berhasil, silakan login');
+                    window.location.href = 'login.html';
+                })
+                .fail(err => alert('Registrasi gagal: ' + (err.responseJSON?.message || 'Error')));
+        });
+    </script>
+</body>
+</html>

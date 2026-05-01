@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Login Perpustakaan</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="services/config.js"></script>
+    <script src="services/authService.js"></script>
+</head>
+<body>
+    <h1>Login</h1>
+    <form id="loginForm">
+        <label>Email:</label><br>
+        <input type="email" id="email" required><br><br>
+        <label>Password:</label><br>
+        <input type="password" id="password" required><br><br>
+        <button type="submit">Masuk</button>
+    </form>
+    <p>Belum punya akun? <a href="register.html">Daftar</a></p>
+    <div id="info" style="color:red; margin-top:10px;"></div>
+
+    <script>
+        $('#loginForm').on('submit', async function(e) {
+            e.preventDefault();
+            const email = $('#email').val();
+            const password = $('#password').val();
+            $('#info').text('Memproses...');
+
+            try {
+                const res = await AuthService.login(email, password);
+                console.log('Response login:', res);
+
+                if (res.data && res.data.accessToken) {
+                    localStorage.setItem('accessToken', res.data.accessToken);
+                    console.log('AccessToken tersimpan');
+                } else {
+                    $('#info').text('Login gagal: Tidak ada accessToken dari server');
+                    return;
+                }
+
+                let role = null;
+                if (res.data && res.data.user && res.data.user.role) {
+                    role = res.data.user.role;
+                    localStorage.setItem('userRole', role);
+                    console.log('Role tersimpan:', role);
+                } else {
+                    try {
+                        const me = await AuthService.getMe();
+                        if (me.data && me.data.role) role = me.data.role;
+                        else if (me.role) role = me.role;
+                        if (role) localStorage.setItem('userRole', role);
+                        else localStorage.setItem('userRole', 'member');
+                    } catch (err) {
+                        localStorage.setItem('userRole', 'member');
+                    }
+                }
+
+                window.location.href = 'index.html';
+            } catch (err) {
+                console.error(err);
+                $('#info').text('Login gagal: ' + (err.responseJSON?.message || 'Error'));
+            }
+        });
+    </script>
+</body>
+</html>

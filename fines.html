@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Denda Keterlambatan</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="services/config.js"></script>
+    <script src="services/authService.js"></script>
+    <script src="services/fineService.js"></script>
+</head>
+<body>
+    <h1>Denda</h1>
+    <a href="index.html">← Dashboard</a>
+    <div id="finesTable">Loading...</div>
+    <div id="pagination"></div>
+
+    <script>
+        let currentPage = 1;
+        const perPage = 10;
+
+        function checkAuth() {
+            const token = localStorage.getItem('accessToken');
+            if (!token) {
+                window.location.href = 'login.html';
+                return false;
+            }
+            return true;
+        }
+
+        function renderTable(columns, data, containerId, rowActions = null) {
+            let html = '<table border="1" cellpadding="5" cellspacing="0" style="border-collapse: collapse; width: 100%">';
+            html += '<thead><tr>';
+            columns.forEach(col => html += `<th>${col.title}</th>`);
+            if (rowActions) html += '<th>Aksi</th>';
+            html += '</tr></thead><tbody>';
+            
+            if (Array.isArray(data) && data.length > 0) {
+                data.forEach(row => {
+                    html += '<tr>';
+                    columns.forEach(col => {
+                        let value = col.key.split('.').reduce((obj, k) => obj?.[k], row);
+                        if (value === undefined) value = '-';
+                        html += `<td>${value}</td>`;
+                    });
+                    if (rowActions) {
+                        html += '<td>';
+                        rowActions.forEach(action => {
+                            let handler = action.handler.replace(/\{id\}/g, row._id);
+                            html += `<button onclick="${handler}">${action.label}</button> `;
+                        });
+                        html += '</td>';
+                    }
+                    html += '</tr>';
+                });
+            } else {
+                html += '<tr><td colspan="10">Tidak ada data denda.</td></tr>';
+            }
+            html += '</tbody></table>';
+            $(containerId).html(html);
+        }
+
+        function updatePaginationButtons(totalItems, containerId, loadCallback) {
+            const totalPages = Math.ceil(totalItems / perPage);
+            if (totalPages <= 1) {
+                $(containerId).html('');
+                return;
+            }
+            let btnHtml = `<button onclick="changePage('prev', '${loadCallback.name}')" ${currentPage === 1 ? 'disabled' : ''}>Prev</button> `;
+            btnHtml += `Halaman ${currentPage} dari ${totalPages} `;
+            btnHtml += `<button onclick="changePage('next', '${loadCallback.name}')" ${currentPage === totalPages ? 'disabled' : ''}>Next</button>`;
+            $(containerId).html(btnHtml);
+        }
+
+        function changePage(direction, callbackName) {
+            if (direction === 'prev' && currentPage > 1) currentPage--;
+            else if (direction === 'next') currentPage++;
+            if (callbackName && window[callbackName]) window[callbackName]();
+        }
+
+        async function loadFines() {
+            try {
+                const params = { page: currentPage, limit: perPage };
+                const res = await FineService.getAllFines(params);
+                console.log('Response fines:', res);
+
+                let fines = [];
+                let total = 0;
+                if (res.data && Array.isArray(res.data.fines)) {
+                    fines = res.data.fines;
+                    total = res.data.total || fines.length;
+                } else if (res.data && Array.isArray(res.data)) {
+                    fines = res.data;
+                    total = res.total || fines.length;
+                } else if (Array.isArray(res.fines)) {
+                    fines = res.fines;
+                    total = res.total || fines.length;
+                } else if (Array.isArray(res)) {
+                    fines = res;
+                    total = fines.length;
+                } else {
+                    fines = [];
+                    total = 0;
+                }
+                
+                const columns = [
+                    { title: 'Kode Denda', key: 'fineCode' },
+                    { title: 'Nominal', key: 'amount' },
+                    { title: 'Alasan', key: 'reason' },
+                    { title: 'Status', key: 'status' }
+                ];
+                const actions = [
+                    { label: 'Bayar', handler: 'payFine(\'{id}\')' }
+                ];
+                renderTable(columns, fines, '#finesTable', actions);
+                updatePaginationButtons(total, '#pagination', loadFines);
+            } catch (err) {
+                console.error(err);
+                $('#finesTable').html('Gagal memuat denda. ' + (err.responseJSON?.message || err.message));
+            }
+        }
+
+        window.payFine = async (id) => {
+            const method = prompt('Metode pembayaran (tunai/qris/dll):', 'tunai');
+            if (method) {
+                try {
+                    await FineService.payFine(id, method);
+                    alert('Pembayaran berhasil');
+                    loadFines();
+                } catch (err) {
+                    alert('Gagal bayar: ' + (err.responseJSON?.message || 'Error'));
+                }
+            }
+        };
+
+        $(document).ready(() => {
+            if (!checkAuth()) return;
+            loadFines();
+        });
+    </script>
+</body>
+</html>

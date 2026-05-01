@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Manajemen Anggota</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="services/config.js"></script>
+    <script src="services/memberService.js"></script>
+    <script src="js/app.js"></script>
+</head>
+<body>
+    <h1>Data Anggota (Admin)</h1>
+    <a href="index.html">← Dashboard</a>
+    <div>
+        <input type="text" id="search" placeholder="Cari nama/email/kode anggota/telepon">
+        <button id="searchBtn">Cari</button>
+    </div>
+    <div id="membersTable">Loading...</div>
+    <div id="pagination"></div>
+
+    <script>
+        function isAdminFromStorage() {
+            const role = localStorage.getItem('userRole');
+            return role === 'admin';
+        }
+
+        async function loadMembers() {
+            const params = {
+                page: currentPage,
+                limit: perPage,
+                search: $('#search').val()
+            };
+            try {
+                const res = await MemberService.getAllMembers(params);
+                let members = [];
+                if (res.data && Array.isArray(res.data.members)) members = res.data.members;
+                else if (res.data && Array.isArray(res.data)) members = res.data;
+                else if (Array.isArray(res.members)) members = res.members;
+                else if (Array.isArray(res)) members = res;
+                else members = [];
+                
+                const total = res.total || res.data?.total || members.length;
+                
+                const columns = [
+                    { title: 'Nama', key: 'name' },
+                    { title: 'Email', key: 'email' },
+                    { title: 'Status', key: 'isActive' },
+                    { title: 'Max Pinjam', key: 'maxBorrowLimit' }
+                ];
+                const actions = [
+                    { label: 'Edit Limit/Status', handler: 'editMember(\'{id}\')' },
+                    { label: 'Detail', handler: 'viewMemberDetail(\'{id}\')' }
+                ];
+                renderTable(columns, members, '#membersTable', actions);
+                updatePaginationButtons(total, '#pagination', loadMembers);
+            } catch(err) {
+                console.error(err);
+                $('#membersTable').html('Gagal memuat data anggota. Pastikan token valid dan Anda adalah admin.');
+            }
+        }
+
+        window.editMember = async (id) => {
+            const newLimit = prompt('Max pinjam baru:');
+            if (newLimit === null) return;
+            const isActive = confirm('Aktifkan anggota? (OK = Aktif, Cancel = Nonaktif)');
+            try {
+                await MemberService.updateMember(id, { 
+                    maxBorrowLimit: parseInt(newLimit), 
+                    isActive: isActive 
+                });
+                alert('Data anggota berhasil diperbarui');
+                loadMembers();
+            } catch(err) {
+                alert('Gagal update: ' + (err.responseJSON?.message || err.message));
+            }
+        };
+        
+        window.viewMemberDetail = async (id) => {
+            try {
+                const detail = await MemberService.getMemberById(id);
+                const data = detail.data || detail;
+                alert(JSON.stringify(data, null, 2));
+            } catch(err) {
+                alert('Gagal mengambil detail: ' + (err.responseJSON?.message || err.message));
+            }
+        };
+
+        $(document).ready(() => {
+            if (!checkAuth()) return; 
+            if (!isAdminFromStorage()) {
+                alert('Halaman ini hanya untuk admin. Anda akan dialihkan ke dashboard.');
+                window.location.href = 'index.html';
+                return;
+            }
+            loadMembers();
+            $('#searchBtn').click(() => { resetPage(); loadMembers(); });
+        });
+    </script>
+</body>
+</html>

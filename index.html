@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Dashboard Perpustakaan</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="services/config.js"></script>
+    <script src="services/authService.js"></script>
+    <script src="services/bookService.js"></script>
+    <script src="services/memberService.js"></script>
+    <script src="services/loanService.js"></script>
+</head>
+<body>
+    <h1>Sistem Perpustakaan</h1>
+
+    <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div id="navbarMenu">
+        </div>
+        <div id="welcomeUser" style="font-weight: bold; background: #f0f0f0; padding: 5px 10px; border-radius: 5px;">
+            Memuat...
+        </div>
+    </div>
+    <hr>
+
+    <div>
+        <h3>Filter & Pencarian</h3>
+        <input type="text" id="search" placeholder="Cari judul/penulis/ISBN" size="30">
+        <select id="categoryFilter">
+            <option value="">Semua Kategori</option>
+            <option value="fiksi">fiksi</option><option value="nonfiksi">nonfiksi</option>
+            <option value="sains">sains</option><option value="teknologi">teknologi</option>
+            <option value="sejarah">sejarah</option><option value="biografi">biografi</option>
+            <option value="agama">agama</option><option value="anak">anak</option>
+            <option value="komik">komik</option><option value="lainnya">lainnya</option>
+        </select>
+        <select id="availableFilter">
+            <option value="">Semua Status</option>
+            <option value="true">Tersedia</option>
+            <option value="false">Tidak Tersedia</option>
+        </select>
+        <select id="sortSelect">
+            <option value="">Urutkan</option>
+            <option value="title:asc">Judul A-Z</option>
+            <option value="title:desc">Judul Z-A</option>
+            <option value="rating:desc">Rating Tertinggi</option>
+        </select>
+        <button id="searchBtn">Terapkan Filter</button>
+        <div style="display: flex; justify-content: flex-end;">
+            <span id="adminAddBtn" style="display:none;">
+                <a href="add-book.html"><button>Tambah Buku Baru</button></a>
+            </span>
+        </div>
+        <hr>
+    </div>
+
+    <div id="booksTable">Memuat data...</div>
+    <div id="pagination" style="margin-top:10px;"></div>
+
+    <script>
+        let currentUserRole = null;
+        let currentPage = 1;
+        const perPage = 10;
+
+        function checkAuth() {
+            const token = localStorage.getItem('accessToken');
+            if (!token) {
+                window.location.href = 'login.html';
+                return false;
+            }
+            return true;
+        }
+
+        async function loadCurrentUserRole() {
+            let role = localStorage.getItem('userRole');
+            let userName = localStorage.getItem('userName');
+            if (role && userName) {
+                currentUserRole = role;
+                $('#welcomeUser').text(`Selamat datang, ${userName}`);
+                return role;
+            }
+
+            try {
+                const res = await AuthService.getMe();
+                console.log('Response getMe:', res);
+                const user = res.data?.user || res.user || res;
+                let role = user.role || null;
+                let name = user.name || user.email || 'Pengguna';
+                if (role) {
+                    currentUserRole = role;
+                    localStorage.setItem('userRole', role);
+                    localStorage.setItem('userName', name);
+                    $('#welcomeUser').text(`Selamat datang, ${name}`);
+                } else {
+                    $('#welcomeUser').text('Selamat datang, Pengguna');
+                }
+                return role;
+            } catch (err) {
+                console.error('Gagal ambil role:', err);
+                if (err.status === 401) logout();
+                $('#welcomeUser').text('Selamat datang, Pengguna');
+                return null;
+            }
+        }
+
+        function isAdmin() {
+            return currentUserRole === 'admin';
+        }
+
+        function logout() {
+            AuthService.logout().always(() => {
+                localStorage.removeItem('accessToken');
+                localStorage.removeItem('userRole');
+                localStorage.removeItem('userName');
+                window.location.href = 'login.html';
+            });
+        }
+
+        function renderNavbar() {
+            const isAdminUser = isAdmin();
+            let menuHtml = '';
+            if (isAdminUser) {
+                menuHtml = `
+                    <a href="profile.html">Profil</a> |
+                    <a href="members.html">Daftar Anggota</a> |
+                    <button onclick="logout()">Logout</button>
+                `;
+            } else {
+                menuHtml = `
+                    <a href="loans.html">Peminjaman</a> |
+                    <a href="fines.html">Denda</a> |
+                    <a href="reviews.html">Ulasan</a> |
+                    <a href="profile.html">Profil</a> |
+                    <button onclick="logout()">Logout</button>
+                `;
+            }
+            $('#navbarMenu').html(menuHtml);
+        }
+
+        function renderTable(columns, data, containerId, rowActions = null) {
+            let html = '<table border="1" cellpadding="5" cellspacing="0" style="border-collapse: collapse; width: 100%">';
+            html += '<thead><tr>';
+            columns.forEach(col => html += `<th>${col.title}</th>`);
+            if (rowActions) html += '<th>Aksi</th>';
+            html += '</tr></thead><tbody>';
+            data.forEach(row => {
+                html += '<tr>';
+                columns.forEach(col => {
+                    let value = col.key.split('.').reduce((obj, k) => obj?.[k], row);
+                    if (value === undefined) value = '-';
+                    html += `<td>${value}</td>`;
+                });
+                if (rowActions) {
+                    html += '<td>';
+                    rowActions.forEach(action => {
+                        let handler = action.handler.replace(/\{id\}/g, row._id).replace(/\{title\}/g, row.title);
+                        html += `<button onclick="${handler}">${action.label}</button> `;
+                    });
+                    html += '</td>';
+                }
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+            $(containerId).html(html);
+        }
+
+        function updatePaginationButtons(totalItems, containerId, loadCallback) {
+            const totalPages = Math.ceil(totalItems / perPage);
+            if (totalPages <= 1) {
+                $(containerId).html('');
+                return;
+            }
+            let btnHtml = `<button onclick="changePage('prev', '${loadCallback.name}')" ${currentPage === 1 ? 'disabled' : ''}>Prev</button> `;
+            btnHtml += `Halaman ${currentPage} dari ${totalPages} `;
+            btnHtml += `<button onclick="changePage('next', '${loadCallback.name}')" ${currentPage === totalPages ? 'disabled' : ''}>Next</button>`;
+            $(containerId).html(btnHtml);
+        }
+
+        function changePage(direction, callbackName) {
+            if (direction === 'prev' && currentPage > 1) currentPage--;
+            else if (direction === 'next') currentPage++;
+            if (callbackName && window[callbackName]) window[callbackName]();
+        }
+
+        function resetPage() { currentPage = 1; }
+
+        async function loadBooks() {
+            const params = { page: currentPage, limit: perPage };
+            const searchVal = $('#search').val();
+            if (searchVal) params.search = searchVal;
+            const categoryVal = $('#categoryFilter').val();
+            if (categoryVal) params.category = categoryVal;
+            const availableVal = $('#availableFilter').val();
+            if (availableVal) params.available = availableVal;
+            const sortVal = $('#sortSelect').val();
+            if (sortVal) params.sort = sortVal;
+            try {
+                const res = await BookService.getAllBooks(params);
+                const books = res.data?.books || res.data || [];
+                const total = res.total || res.data?.total || books.length;
+                const columns = [
+                    { title: 'Judul', key: 'title' },
+                    { title: 'Penulis', key: 'author' },
+                    { title: 'ISBN', key: 'isbn' },
+                    { title: 'Penerbit', key: 'publisher' },
+                    { title: 'Tahun', key: 'publishYear' },
+                    { title: 'Kategori', key: 'category' },
+                    { title: 'Tersedia', key: 'availableCopies' },
+                    { title: 'Rating', key: 'rating' }
+                ];
+                const actions = [];
+                if (isAdmin()) {
+                    actions.push(
+                        { label: 'Edit', handler: 'editBook(\'{id}\')' },
+                        { label: 'Hapus', handler: 'deleteBook(\'{id}\')' }
+                    );
+                } else {
+                    actions.push({ label: 'Pinjam', handler: 'borrowBook(\'{id}\', \'{title}\')' });
+                }
+                renderTable(columns, books, '#booksTable', actions);
+                updatePaginationButtons(total, '#pagination', loadBooks);
+            } catch(err) {
+                console.error(err);
+                $('#booksTable').html('Gagal memuat buku. Pastikan login valid.');
+            }
+        }
+
+        window.editBook = (id) => { window.location.href = `edit-book.html?id=${id}`; };
+        window.deleteBook = async (id) => {
+            if (confirm('Yakin ingin menghapus buku ini?')) {
+                try {
+                    await BookService.deleteBook(id);
+                    alert('Buku berhasil dihapus');
+                    resetPage();
+                    loadBooks();
+                } catch(err) {
+                    alert('Gagal hapus: ' + (err.responseJSON?.message || 'Error'));
+                }
+            }
+        };
+        window.borrowBook = (bookId, bookTitle) => {
+            window.location.href = `borrow.html?bookId=${bookId}&title=${encodeURIComponent(bookTitle)}`;
+        };
+
+        $(document).ready(async () => {
+            if (!checkAuth()) return;
+            await loadCurrentUserRole();
+            renderNavbar();          
+            if (isAdmin()) {
+                $('#adminAddBtn').show();
+                console.log('Mode admin: tombol tambah buku ditampilkan');
+            } else {
+                $('#adminAddBtn').hide();
+            }
+            loadBooks();
+            $('#searchBtn').click(() => { resetPage(); loadBooks(); });
+        });
+    </script>
+</body>
+</html>

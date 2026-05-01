@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Ulasan Buku</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="services/config.js"></script>
+    <script src="services/reviewService.js"></script>
+    <script src="services/bookService.js"></script>
+</head>
+<body>
+    <h1>Ulasan & Rating Buku</h1>
+    <a href="index.html">← Dashboard</a>
+    
+    <h3>Tambah Ulasan</h3>
+    <form id="reviewForm">
+        <select id="bookId" required><option value="">Pilih Buku yang sudah pernah dipinjam</option></select>
+        <input type="number" id="rating" min="1" max="5" placeholder="Rating 1-5" required>
+        <textarea id="comment" placeholder="Komentar"></textarea>
+        <button type="submit">Kirim Ulasan</button>
+    </form>
+
+    <hr>
+    <h3>Daftar Ulasan</h3>
+    <div id="reviewsTable">Loading...</div>
+    <div id="pagination" style="margin-top:10px;"></div>
+
+    <script>
+        let currentPage = 1;
+        const perPage = 10;
+
+        function checkAuth() {
+            const token = localStorage.getItem('accessToken');
+            if (!token) {
+                window.location.href = 'login.html';
+                return false;
+            }
+            return true;
+        }
+
+        function renderTable(columns, data, containerId, rowActions = null) {
+            let html = '<table border="1" cellpadding="5" cellspacing="0" style="border-collapse: collapse; width: 100%">';
+            html += '<thead><tr>';
+            columns.forEach(col => html += `<th>${col.title}</th>`);
+            if (rowActions) html += '<th>Aksi</th>';
+            html += '</tr></thead><tbody>';
+            
+            data.forEach(row => {
+                html += '<tr>';
+                columns.forEach(col => {
+                    let value = col.key.split('.').reduce((obj, k) => obj?.[k], row);
+                    if (value === undefined) value = '-';
+                    html += `<td>${value}</td>`;
+                });
+                if (rowActions) {
+                    html += '<td>';
+                    rowActions.forEach(action => {
+                        let handler = action.handler.replace(/\{id\}/g, row._id);
+                        html += `<button onclick="${handler}">${action.label}</button> `;
+                    });
+                    html += '</td>';
+                }
+                html += '<tr>';
+            });
+            html += '</tbody></table>';
+            $(containerId).html(html);
+        }
+
+        function updatePaginationButtons(totalItems, containerId, loadCallback) {
+            const totalPages = Math.ceil(totalItems / perPage);
+            if (totalPages <= 1) {
+                $(containerId).html('');
+                return;
+            }
+            let btnHtml = `<button onclick="changePage('prev', '${loadCallback.name}')" ${currentPage === 1 ? 'disabled' : ''}>Prev</button> `;
+            btnHtml += `Halaman ${currentPage} dari ${totalPages} `;
+            btnHtml += `<button onclick="changePage('next', '${loadCallback.name}')" ${currentPage === totalPages ? 'disabled' : ''}>Next</button>`;
+            $(containerId).html(btnHtml);
+        }
+
+        function changePage(direction, callbackName) {
+            if (direction === 'prev' && currentPage > 1) currentPage--;
+            else if (direction === 'next') currentPage++;
+            if (callbackName && window[callbackName]) window[callbackName]();
+        }
+
+        function resetPage() { currentPage = 1; }
+
+        async function loadReviews() {
+            try {
+                const params = { page: currentPage, limit: perPage };
+                const res = await ReviewService.getAllReviews(params);
+                console.log('Response reviews:', res);
+                
+                let reviews = [];
+                if (res.data && Array.isArray(res.data.reviews)) reviews = res.data.reviews;
+                else if (res.data && Array.isArray(res.data)) reviews = res.data;
+                else if (Array.isArray(res.reviews)) reviews = res.reviews;
+                else if (Array.isArray(res)) reviews = res;
+                else if (res.data && res.data.data && Array.isArray(res.data.data)) reviews = res.data.data;
+                else reviews = [];
+                
+                const total = res.total || res.data?.total || reviews.length;
+                
+                const transformed = reviews.map(r => ({
+                    _id: r._id,
+                    bookTitle: r.book?.title || r.bookId?.title || 'Buku tidak diketahui',
+                    rating: r.rating,
+                    comment: r.comment,
+                    memberName: r.member?.name || r.user?.name || 'Pengguna'
+                }));
+                
+                const columns = [
+                    { title: 'Buku', key: 'bookTitle' },
+                    { title: 'Rating', key: 'rating' },
+                    { title: 'Komentar', key: 'comment' },
+                    { title: 'Oleh', key: 'memberName' }
+                ];
+                
+                const actions = [
+                    { label: 'Edit', handler: 'editReview(\'{id}\')' },
+                    { label: 'Hapus', handler: 'deleteReview(\'{id}\')' }
+                ];
+                renderTable(columns, transformed, '#reviewsTable', actions);
+                updatePaginationButtons(total, '#pagination', loadReviews);
+            } catch(err) {
+                console.error(err);
+                $('#reviewsTable').html('Gagal memuat ulasan: ' + (err.responseJSON?.message || err.message));
+            }
+        }
+
+        window.editReview = async (id) => {
+            const newRating = prompt('Rating baru (1-5):');
+            if (newRating === null) return;
+            const newComment = prompt('Komentar baru:');
+            try {
+                await ReviewService.updateReview(id, parseInt(newRating), newComment || '');
+                alert('Ulasan berhasil diupdate');
+                resetPage();
+                loadReviews();
+            } catch(err) {
+                alert('Gagal update: ' + (err.responseJSON?.message || err.message));
+            }
+        };
+        
+        window.deleteReview = async (id) => {
+            if (confirm('Hapus ulasan ini?')) {
+                try {
+                    await ReviewService.deleteReview(id);
+                    alert('Ulasan dihapus');
+                    resetPage();
+                    loadReviews();
+                } catch(err) {
+                    alert('Gagal hapus: ' + (err.responseJSON?.message || err.message));
+                }
+            }
+        };
+
+        async function loadBookOptions() {
+            try {
+                const books = await BookService.getAllBooks({ limit: 100 });
+                let options = books.data?.books || books.data || [];
+                let html = '<option value="">Pilih Buku yang sudah pernah dipinjam</option>';
+                options.forEach(b => html += `<option value="${b._id}">${b.title}</option>`);
+                $('#bookId').html(html);
+            } catch(err) {
+                console.error('Gagal memuat daftar buku:', err);
+                $('#bookId').html('<option value="">Gagal memuat buku</option>');
+            }
+        }
+
+        $('#reviewForm').on('submit', async (e) => {
+            e.preventDefault();
+            const bookId = $('#bookId').val();
+            if (!bookId) {
+                alert('Pilih buku terlebih dahulu');
+                return;
+            }
+            const rating = parseInt($('#rating').val());
+            const comment = $('#comment').val();
+            try {
+                await ReviewService.createReview(bookId, rating, comment);
+                alert('Ulasan berhasil dikirim');
+                $('#reviewForm')[0].reset();
+                resetPage();
+                loadReviews();
+            } catch(err) {
+                console.error(err);
+                let msg = err.responseJSON?.message || err.message;
+                if (msg.includes('already reviewed')) msg = 'Anda sudah pernah mengulas buku ini.';
+                if (msg.includes('not borrowed')) msg = 'Anda belum pernah meminjam buku ini.';
+                alert('Gagal kirim ulasan: ' + msg);
+            }
+        });
+
+        $(document).ready(() => {
+            if (!checkAuth()) return;
+            loadBookOptions();
+            loadReviews();
+        });
+    </script>
+</body>
+</html>

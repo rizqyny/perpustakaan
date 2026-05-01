@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Pinjam Buku</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="services/config.js"></script>
+    <script src="services/authService.js"></script>
+    <script src="services/loanService.js"></script>
+</head>
+<body>
+    <h1>Form Peminjaman Buku</h1>
+    <p><a href="index.html">← Kembali ke Daftar Buku</a></p>
+    <hr>
+
+    <div id="bookInfo" style="margin-bottom: 20px;"></div>
+
+    <form id="borrowForm">
+        <label>Catatan (opsional):</label><br>
+        <textarea id="notes" rows="3" cols="50" placeholder="Contoh: Bungkus buku, halaman depan sedikit robek, dll."></textarea><br><br>
+        <button type="submit">Konfirmasi Pinjam</button>
+    </form>
+
+    <div id="info" style="color:red; margin-top:10px;"></div>
+
+    <script>
+        function checkAuth() {
+            const token = localStorage.getItem('accessToken');
+            if (!token) {
+                window.location.href = 'login.html';
+                return false;
+            }
+            return true;
+        }
+
+        $(document).ready(async () => {
+            if (!checkAuth()) return;
+
+            const urlParams = new URLSearchParams(window.location.search);
+            const bookId = urlParams.get('bookId');
+            const bookTitle = decodeURIComponent(urlParams.get('title') || '');
+            if (!bookId) {
+                alert('ID buku tidak ditemukan.');
+                window.location.href = 'index.html';
+                return;
+            }
+
+            $('#bookInfo').html(`<strong>Buku yang akan dipinjam:</strong> ${bookTitle || 'id: ' + bookId}`);
+
+            $('#borrowForm').on('submit', async (e) => {
+                e.preventDefault();
+                const notes = $('#notes').val();
+                $('#info').text('Memproses...');
+
+                try {
+                    const res = await LoanService.borrowBook(bookId, notes);
+                    if (res && (res.data || res._id)) {
+                        alert('Buku berhasil dipinjam! Tenggat waktu 14 hari.');
+                        window.location.href = 'index.html';
+                    } else {
+                        $('#info').text('Gagal meminjam: respons tidak sesuai.');
+                    }
+                } catch (err) {
+                    console.error(err);
+                    let msg = err.responseJSON?.message || err.message || 'Error';
+                    if (msg.includes('not available')) msg = 'Buku tidak tersedia.';
+                    if (msg.includes('limit')) msg = 'Anda sudah mencapai batas peminjaman.';
+                    if (msg.includes('denda')) msg = 'Masih ada denda yang belum dibayar.';
+                    $('#info').text('Gagal meminjam: ' + msg);
+                }
+            });
+        });
+    </script>
+</body>
+</html>

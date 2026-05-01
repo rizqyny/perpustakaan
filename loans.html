@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Peminjaman Saya</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+    <script src="services/config.js"></script>
+    <script src="services/authService.js"></script>
+    <script src="services/loanService.js"></script>
+</head>
+<body>
+    <h1>Daftar Peminjaman Saya</h1>
+    <p><a href="index.html">← Kembali ke Dashboard</a></p>
+    <hr>
+    <div id="loansTable">Memuat data...</div>
+    <script>
+        async function loadLoans() {
+            try {
+                const res = await LoanService.getUserLoans();
+                console.log('Response loans:', res);
+                let loans = [];
+                if (res.data && Array.isArray(res.data.loans)) loans = res.data.loans;
+                else if (res.data && Array.isArray(res.data)) loans = res.data;
+                else if (Array.isArray(res.loans)) loans = res.loans;
+                else if (Array.isArray(res)) loans = res;
+                else loans = [];
+                
+                if (loans.length === 0) {
+                    $('#loansTable').html('Belum ada peminjaman.');
+                    return;
+                }
+                let html = '<table border="1" cellpadding="5" style="border-collapse: collapse;">';
+                html += '<tr><th>Kode Peminjaman</th><th>Buku</th><th>Tanggal Pinjam</th><th>Jatuh Tempo</th><th>Status</th><th>Denda</th><th>Aksi</th></tr>';
+                loans.forEach(loan => {
+                    const bookTitle = loan.book?.title || (loan.bookId?.title) || 'Buku tidak diketahui';
+                    html += `<tr>
+                        <td>${loan.loanCode || '-'}</td>
+                        <td>${bookTitle}</td>
+                        <td>${loan.loanDate || '-'}</td>
+                        <td>${loan.dueDate || '-'}</td>
+                        <td>${loan.status}</td>
+                        <td>${loan.fineAmount || 0}</td>
+                        <td>${loan.status === 'borrowed' ? `<button onclick="returnBook('${loan._id}')">Kembalikan</button>` : '-'}</td>
+                    </tr>`;
+                });
+                html += '</table>';
+                $('#loansTable').html(html);
+            } catch (err) {
+                console.error('Error detail:', err);
+                let errorMsg = 'Gagal mengambil data peminjaman. ';
+                if (err.status === 401) errorMsg += 'Token tidak valid. Silakan login ulang.';
+                else if (err.responseJSON && err.responseJSON.message) errorMsg += err.responseJSON.message;
+                else errorMsg += err.message;
+                $('#loansTable').html(errorMsg);
+            }
+        }
+
+        window.returnBook = async (loanId) => {
+            if (confirm('Kembalikan buku ini?')) {
+                try {
+                    await LoanService.returnBook(loanId);
+                    alert('Buku berhasil dikembalikan.');
+                    loadLoans();
+                } catch (err) {
+                    alert('Gagal mengembalikan: ' + (err.responseJSON?.message || 'Error'));
+                }
+            }
+        };
+
+        $(document).ready(() => {
+            const token = localStorage.getItem('accessToken');
+            if (!token) window.location.href = 'login.html';
+            loadLoans();
+        });
+    </script>
+</body>
+</html>
